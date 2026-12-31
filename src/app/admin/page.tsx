@@ -286,11 +286,18 @@ export default function AdminPage() {
   const handleRunDailyReport = async (sendToWhatsApp = false) => {
     setGeneratingReport(true);
 
-    // Abre a aba imediatamente no clique para evitar bloqueio de pop-up do navegador
+    // Abre a aba imediatamente no clique para evitar bloqueio de pop-up
     const waWindow = sendToWhatsApp ? window.open('about:blank', '_blank') : null;
 
+    // Cancela a requisição automaticamente após 15 segundos
+    const controller = new AbortController();
+    const timeoutId = setTimeout(() => controller.abort(), 15000);
+
     try {
-      const res = await fetch('/cron/daily-report?manual=1');
+      const res = await fetch('/cron/daily-report?manual=1', {
+        signal: controller.signal,
+        cache: 'no-store',
+      });
       const data = await res.json();
 
       if (res.ok && data.report) {
@@ -311,10 +318,15 @@ export default function AdminPage() {
         if (waWindow) waWindow.close();
         alert(data.error || 'Não foi possível gerar o relatório.');
       }
-    } catch {
+    } catch (error: unknown) {
       if (waWindow) waWindow.close();
-      alert('Erro de conexão ao gerar o relatório.');
+      if (error instanceof DOMException && error.name === 'AbortError') {
+        alert('Tempo limite de 15s atingido. Atualize a página para conferir se o relatório foi salvo.');
+      } else {
+        alert('Erro de conexão ao gerar o relatório.');
+      }
     } finally {
+      clearTimeout(timeoutId);
       setGeneratingReport(false);
     }
   };
