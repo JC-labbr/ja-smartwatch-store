@@ -254,7 +254,7 @@ export default function AdminPage() {
       .catch(() => setIsAuthenticated(false));
   }, []);
 
- const loadAllData = async () => {
+  const loadAllData = async () => {
     setLoadingData(true);
     try {
       const [prodRes, ordRes, supRes, expRes, warRes, repRes] = await Promise.all([
@@ -285,16 +285,35 @@ export default function AdminPage() {
 
   const handleRunDailyReport = async (sendToWhatsApp = false) => {
     setGeneratingReport(true);
+
+    // Abre a aba imediatamente no clique para evitar bloqueio de pop-up do navegador
+    const waWindow = sendToWhatsApp ? window.open('about:blank', '_blank') : null;
+
     try {
-      const res = await fetch('/api/cron/daily-report?manual=1');
+      const res = await fetch('/cron/daily-report?manual=1');
       const data = await res.json();
+
       if (res.ok && data.report) {
         setDailyReports(data.recentLogs || [data.report]);
+
         if (sendToWhatsApp) {
+          const phone = (process.env.NEXT_PUBLIC_WHATSAPP_NUMBER || '5522998581210').replace(/\D/g, '');
           const text = encodeURIComponent(data.report.report_text);
-          window.open(`https://wa.me/?text=${text}`, '_blank');
+          const waUrl = `https://wa.me/${phone}?text=${text}`;
+
+          if (waWindow) {
+            waWindow.location.href = waUrl;
+          } else {
+            window.location.href = waUrl;
+          }
         }
+      } else {
+        if (waWindow) waWindow.close();
+        alert(data.error || 'Não foi possível gerar o relatório.');
       }
+    } catch {
+      if (waWindow) waWindow.close();
+      alert('Erro de conexão ao gerar o relatório.');
     } finally {
       setGeneratingReport(false);
     }
@@ -2302,7 +2321,7 @@ export default function AdminPage() {
                               </span>
                               <span className="text-xs font-semibold text-white">{inv.supplier_name}</span>
                               <span className="text-[11px] text-zinc-500">
-                                • {new Date(inv.entry_date).toLocaleDateString('pt-BR')}
+                                - {new Date(inv.entry_date).toLocaleDateString('pt-BR')}
                               </span>
                             </div>
 
@@ -2359,7 +2378,7 @@ export default function AdminPage() {
                                     {inv.shipping_cost > 0 && (
                                       <span className="text-amber-300">
                                         {' '}
-                                        • C/ Frete: {formatBRL(realUnit)}/un.
+                                        - C/ Frete: {formatBRL(realUnit)}/un.
                                       </span>
                                     )}
                                     {' • '}Subtotal: <strong className="text-white">{formatBRL(itemSub)}</strong>
@@ -2781,224 +2800,4 @@ export default function AdminPage() {
 
             {/* Coluna Direita: Lotes Prontos p/ Remessa ao Fornecedor + Histórico */}
             <div className="lg:col-span-8 space-y-6">
-              {/* Resumo Agrupado por Fornecedor com Envio em Lote */}
-              {warrantiesBySupplier.length > 0 && (
-                <div className="rounded-2xl border border-amber-500/40 bg-amber-950/15 p-5 space-y-3">
-                  <h3 className="text-sm font-bold text-amber-300 flex items-center gap-2">
-                    <Send className="h-4 w-4" />
-                    Peças Aguardando Remessa ao Fornecedor (Agrupado)
-                  </h3>
-                  <div className="grid grid-cols-1 gap-3 sm:grid-cols-2">
-                    {warrantiesBySupplier.map(([supName, list]) => {
-                      const totalPieces = list.reduce((acc, i) => acc + Number(i.quantity), 0);
-                      return (
-                        <div
-                          key={supName}
-                          className="rounded-xl border border-zinc-800 bg-[#09090B] p-3.5 text-xs space-y-2"
-                        >
-                          <div className="flex items-center justify-between">
-                            <strong className="text-white">{supName}</strong>
-                            <span className="rounded bg-amber-500/20 px-2 py-0.5 font-bold text-amber-300">
-                              {totalPieces} {totalPieces === 1 ? 'peça' : 'peças'}
-                            </span>
-                          </div>
-                          {list.map((item) => (
-                            <p key={item.id} className="text-[11px] text-zinc-400">
-                              • #{item.rma_code}: {item.quantity}x {item.product_name} ({item.variation_name})
-                            </p>
-                          ))}
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const code = prompt(
-                                `Enviar todas as ${totalPieces} peças juntas para ${supName}.\n\nDigite o código de rastreio do pacote (opcional):`,
-                                ''
-                              );
-                              if (code === null) return;
-                              await fetch('/api/warranties', {
-                                method: 'PATCH',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                  action: 'SEND_SUPPLIER_BATCH',
-                                  ids: list.map((i) => i.id),
-                                  supplier_tracking: code.trim(),
-                                }),
-                              });
-                              loadAllData();
-                            }}
-                            className="mt-1 flex w-full items-center justify-center gap-1.5 rounded-lg bg-blue-600 py-2 text-[11px] font-bold text-white hover:bg-blue-500"
-                          >
-                            <Send className="h-3 w-3" /> Enviar Pacote Completo ({totalPieces} un.)
-                          </button>
-                        </div>
-                      );
-                    })}
-                  </div>
-                </div>
-              )}
-
-              {/* Lista Completa de Chamados de Garantia */}
-              <div className="rounded-2xl border border-zinc-800 bg-[#121215] p-5 space-y-3">
-                <h3 className="text-sm font-bold text-white">
-                  Acompanhamento de Garantias e Remessas ({warranties.length})
-                </h3>
-
-                {warranties.length === 0 ? (
-                  <p className="text-xs text-zinc-500">Nenhuma garantia registrada até o momento.</p>
-                ) : (
-                  <div className="space-y-3">
-                    {warranties.map((w) => (
-                      <div
-                        key={w.id}
-                        className="rounded-xl border border-zinc-800 bg-[#09090B] p-4 space-y-2.5 text-xs"
-                      >
-                        <div className="flex flex-wrap items-center justify-between gap-2 border-b border-zinc-800 pb-2">
-                          <div className="flex flex-wrap items-center gap-2">
-                            <span className="rounded bg-[#D4AF37]/15 px-2 py-0.5 font-bold text-[#D4AF37]">
-                              #{w.rma_code}
-                            </span>
-                            <strong className="text-white">
-                              {w.quantity}x {w.product_name} ({w.variation_name})
-                            </strong>
-                          </div>
-
-                          <span
-                            className={`rounded-full px-2.5 py-0.5 text-[10px] font-bold ${
-                              w.status === 'RECEBIDO_CLIENTE'
-                                ? 'bg-amber-950 text-amber-300 border border-amber-500/30'
-                                : w.status === 'ENVIADO_FORNECEDOR'
-                                ? 'bg-blue-950 text-blue-300 border border-blue-500/30'
-                                : w.status === 'REENVIO_FORNECEDOR'
-                                ? 'bg-purple-950 text-purple-300 border border-purple-500/30'
-                                : 'bg-emerald-950 text-emerald-300 border border-emerald-500/30'
-                            }`}
-                          >
-                            {w.status === 'RECEBIDO_CLIENTE'
-                              ? 'AGUARDANDO REMESSA'
-                              : w.status === 'ENVIADO_FORNECEDOR'
-                              ? 'ENVIADO AO FORNECEDOR'
-                              : w.status === 'REENVIO_FORNECEDOR'
-                              ? 'REENVIO EM TRÂNSITO'
-                              : w.status === 'RESOLVIDO_ESTOQUE'
-                              ? 'REPOSTO NO ESTOQUE'
-                              : 'ENCERRADO C/ CRÉDITO'}
-                          </span>
-                        </div>
-
-                        <p className="text-zinc-300">
-                          Cliente: <strong>{w.customer_name}</strong>
-                          {w.customer_phone && ` (${w.customer_phone})`}
-                          {' • '}Fornecedor:{' '}
-                          <strong className="text-[#D4AF37]">{w.supplier_name || 'Não definido'}</strong>
-                        </p>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 text-[11px] text-zinc-400">
-                          <p>
-                            Defeito: <span className="text-zinc-200">{w.defect_description}</span>
-                            {w.supplier_tracking && ` • Rastreio Ida: ${w.supplier_tracking}`}
-                            {w.return_tracking && ` • Rastreio Volta: ${w.return_tracking}`}
-                          </p>
-
-                          <button
-                            type="button"
-                            onClick={async () => {
-                              const newIda = prompt(
-                                `Editar Rastreio de IDA (envio ao fornecedor) para #${w.rma_code}:`,
-                                w.supplier_tracking || ''
-                              );
-                              if (newIda === null) return;
-                              const newVolta = prompt(
-                                `Editar Rastreio de VOLTA (reenvio do fornecedor) para #${w.rma_code}:`,
-                                w.return_tracking || ''
-                              );
-                              if (newVolta === null) return;
-
-                              await fetch('/api/warranties', {
-                                method: 'PATCH',
-                                headers: { 'Content-Type': 'application/json' },
-                                body: JSON.stringify({
-                                  id: w.id,
-                                  action: 'UPDATE_TRACKING',
-                                  supplier_tracking: newIda.trim() || 'Sem código informado',
-                                  return_tracking: newVolta.trim(),
-                                }),
-                              });
-                              loadAllData();
-                            }}
-                            title="Editar códigos de rastreio"
-                            className="flex items-center gap-1 rounded border border-zinc-700 px-2 py-0.5 text-[10px] text-zinc-300 hover:border-[#D4AF37] hover:text-[#D4AF37]"
-                          >
-                            <Pencil className="h-2.5 w-2.5" /> Editar Rastreio
-                          </button>
-                        </div>
-
-                        <div className="flex flex-wrap items-center justify-between gap-2 pt-2">
-                          <span className="text-[10px] text-zinc-500">
-                            Aberto em {new Date(w.created_at).toLocaleDateString('pt-BR')}
-                          </span>
-
-                          <div className="flex flex-wrap gap-2">
-                            {w.status === 'RECEBIDO_CLIENTE' && (
-                              <button
-                                type="button"
-                                onClick={() => handleWarrantyAction(w, 'SEND_SUPPLIER')}
-                                className="flex items-center gap-1 rounded-lg bg-blue-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-blue-500"
-                              >
-                                <Send className="h-3 w-3" /> Enviar p/ Fornecedor
-                              </button>
-                            )}
-
-                            {w.status === 'ENVIADO_FORNECEDOR' && (
-                              <button
-                                type="button"
-                                onClick={() => handleWarrantyAction(w, 'RETURN_SHIPPED')}
-                                className="flex items-center gap-1 rounded-lg bg-purple-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-purple-500"
-                              >
-                                <Truck className="h-3 w-3" /> Registrar Reenvio
-                              </button>
-                            )}
-
-                            {!w.status.startsWith('RESOLVIDO') && (
-                              <>
-                                <button
-                                  type="button"
-                                  onClick={() => handleWarrantyAction(w, 'RESOLVE_STOCK')}
-                                  className="flex items-center gap-1 rounded-lg bg-emerald-600 px-3 py-1.5 text-[11px] font-bold text-white hover:bg-emerald-500"
-                                >
-                                  <CheckCircle2 className="h-3 w-3" /> Chegou (+Estoque)
-                                </button>
-                                <button
-                                  type="button"
-                                  onClick={() => handleWarrantyAction(w, 'RESOLVE_CREDIT')}
-                                  className="rounded-lg border border-zinc-700 px-2.5 py-1.5 text-[11px] text-zinc-300 hover:border-[#D4AF37]"
-                                >
-                                  Fornecedor Deu Crédito
-                                </button>
-                              </>
-                            )}
-
-                            <button
-                              type="button"
-                              onClick={async () => {
-                                if (!confirm('Excluir este registro de garantia?')) return;
-                                await fetch(`/api/warranties?id=${w.id}`, { method: 'DELETE' });
-                                loadAllData();
-                              }}
-                              className="rounded-lg border border-zinc-800 p-1.5 text-red-400 hover:bg-red-950"
-                            >
-                              <Trash2 className="h-3.5 w-3.5" />
-                            </button>
-                          </div>
-                        </div>
-                      </div>
-                    ))}
-                  </div>
-                )}
-              </div>
-            </div>
-          </div>
-        )}
-      </main>
-    </div>
-  );
-}
+              {/* Resumo Agrup
