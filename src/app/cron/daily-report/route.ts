@@ -123,26 +123,26 @@ export async function GET(request: Request) {
       timeZone: 'America/Sao_Paulo',
     });
 
-    // 3. Montagem do Boletim Diário Estruturado
+    // 3. Montagem do Boletim Diário Estruturado (com escapes Unicode para preservar ícones)
     const lines = [
-      `📊 *RELATÓRIO DIÁRIO — J&A SMARTWATCH* (${todayStr})`,
-      `🟢 *Status do Sistema:* Online (Banco Neon: ${dbLatencyMs}ms)`,
+      `\u{1F4CA} *RELATÓRIO DIÁRIO — J&A SMARTWATCH* (${todayStr})`,
+      `\u{1F7E2} *Status do Sistema:* Online (Banco Neon: ${dbLatencyMs}ms)`,
       ``,
-      `💰 *RESUMO DE VENDAS DO DIA*`,
+      `\u{1F4B0} *RESUMO DE VENDAS DO DIA*`,
       `• Vendas Confirmadas: ${todayQty} pedido(s)`,
       `• Faturamento Hoje: ${brl(todayRev)}`,
       `• Lucro Líquido Hoje: ${brl(todayProfit)}`,
       `• Aguardando Pagamento: ${pendQty} pedido(s) (${brl(pendTotal)})`,
       `• Saldo Geral de Caixa: ${brl(overallBalance)}`,
       ``,
-      `📦 *MONITORAMENTO DE ESTOQUE (${lowStockVars.length} alertas)*`,
+      `\u{1F4E6} *MONITORAMENTO DE ESTOQUE (${lowStockVars.length} alertas)*`,
       ...(lowStockVars.length === 0
         ? [`• Todo o estoque está acima do mínimo.`]
         : lowStockVars.slice(0, 8).map(
             (i) => `• ${i.product_name} (${i.variation_name}): *${i.stock_quantity} un.* (Mín: ${i.min_stock_alert})`
           )),
       ``,
-      `🧾 *CONTAS A PAGAR (Vencidas ou Vencendo Amanhã: ${dueExpenses.length})*`,
+      `\u{1F9FE} *CONTAS A PAGAR (Vencidas ou Vencendo Amanhã: ${dueExpenses.length})*`,
       ...(dueExpenses.length === 0
         ? [`• Nenhuma conta crítica para hoje/amanhã.`]
         : dueExpenses.map(
@@ -150,7 +150,7 @@ export async function GET(request: Request) {
               `• ${e.description}: ${brl(Number(e.amount))} (Venc: ${new Date(e.due_date).toLocaleDateString('pt-BR', { timeZone: 'UTC' })})`
           )),
       ``,
-      `🛡️ *GARANTIAS & REMESSAS RMA:* ${openWarranties.length} chamado(s) em andamento`,
+      `\u{1F6E1}\u{FE0F} *GARANTIAS & REMESSAS RMA:* ${openWarranties.length} chamado(s) em andamento`,
     ];
 
     const reportText = lines.join('\n');
@@ -167,7 +167,7 @@ export async function GET(request: Request) {
         body: JSON.stringify({
           from: 'J&A Smartwatch Monitor <onboarding@resend.dev>',
           to: [process.env.REPORT_EMAIL_TO],
-          subject: `📊 Fechamento Diário J&A Smartwatch — ${todayStr} (${brl(todayRev)})`,
+          subject: `\u{1F4CA} Fechamento Diário J&A Smartwatch — ${todayStr} (${brl(todayRev)})`,
           text: reportText.replace(/\*/g, ''),
         }),
       });
