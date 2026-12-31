@@ -254,15 +254,16 @@ export default function AdminPage() {
       .catch(() => setIsAuthenticated(false));
   }, []);
 
-  const loadAllData = async () => {
+ const loadAllData = async () => {
     setLoadingData(true);
     try {
-      const [prodRes, ordRes, supRes, expRes, warRes] = await Promise.all([
+      const [prodRes, ordRes, supRes, expRes, warRes, repRes] = await Promise.all([
         fetch('/api/products'),
         fetch('/api/orders'),
         fetch('/api/suppliers'),
         fetch('/api/expenses'),
         fetch('/api/warranties'),
+        fetch('/cron/daily-report?list=1'),
       ]);
       if (prodRes.ok) setProducts(await prodRes.json());
       if (ordRes.ok) setOrders(await ordRes.json());
@@ -273,6 +274,10 @@ export default function AdminPage() {
       }
       if (expRes.ok) setExpenses(await expRes.json());
       if (warRes.ok) setWarranties(await warRes.json());
+      if (repRes.ok) {
+        const repData = await repRes.json();
+        setDailyReports(repData.recentLogs || []);
+      }
     } finally {
       setLoadingData(false);
     }

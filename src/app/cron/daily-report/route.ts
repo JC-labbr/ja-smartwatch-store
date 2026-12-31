@@ -1,15 +1,51 @@
 import { sql } from '@/lib/db';
 import { NextResponse } from 'next/server';
 
+async function ensureTable() {
+  await sql`
+    CREATE TABLE IF NOT EXISTS daily_reports (
+      id SERIAL PRIMARY KEY,
+      report_date DATE DEFAULT CURRENT_DATE,
+      status VARCHAR(30) DEFAULT 'SUCESSO',
+      db_latency_ms INT DEFAULT 0,
+      daily_orders_count INT DEFAULT 0,
+      daily_revenue NUMERIC(10, 2) DEFAULT 0,
+      daily_profit NUMERIC(10, 2) DEFAULT 0,
+      pending_orders_count INT DEFAULT 0,
+      low_stock_count INT DEFAULT 0,
+      overdue_expenses_count INT DEFAULT 0,
+      open_warranties_count INT DEFAULT 0,
+      report_text TEXT NOT NULL,
+      delivery_channel VARCHAR(100) DEFAULT 'PAINEL_ADMIN',
+      created_at TIMESTAMP WITH TIME ZONE DEFAULT NOW()
+    )
+  `;
+}
+
 export async function GET(request: Request) {
   const startTime = Date.now();
 
   try {
-    // 1. Segurança: valida token do Cron da Vercel (ou permite disparo autenticado do Admin)
     const authHeader = request.headers.get('authorization');
     const url = new URL(request.url);
     const isManualTest = url.searchParams.get('manual') === '1';
+    const isListOnly = url.searchParams.get('list') === '1';
 
+    await ensureTable();
+
+    // Modo leitura: usado pelo /admin ao abrir a página para exibir os relatórios salvos
+    if (isListOnly) {
+      const recentLogs = await sql`
+        SELECT * FROM daily_reports ORDER BY created_at DESC LIMIT 10
+      `;
+      return NextResponse.json({
+        ok: true,
+        report: recentLogs[0] || null,
+        recentLogs,
+      });
+    }
+
+    // 1. Segurança: valida token do Cron da Vercel (ou permite disparo manual do Admin)
     if (
       process.env.CRON_SECRET &&
       !isManualTest &&
@@ -120,7 +156,7 @@ export async function GET(request: Request) {
     const reportText = lines.join('\n');
     const channels: string[] = ['PAINEL_ADMIN'];
 
-    // 4A. Envio opcional por E-mail (Resend API - plano gratuito 3.000 e-mails/mês)
+    // 4A. Envio opcional por E-mail (Resend API)
     if (process.env.RESEND_API_KEY && process.env.REPORT_EMAIL_TO) {
       const emailRes = await fetch('https://api.resend.com/emails', {
         method: 'POST',
@@ -138,7 +174,7 @@ export async function GET(request: Request) {
       if (emailRes.ok) channels.push('EMAIL_RESEND');
     }
 
-    // 4B. Envio opcional por Webhook WhatsApp (Evolution API / Z-API / Make / n8n)
+    // 4B. Envio opcional por Webhook WhatsApp
     if (process.env.WHATSAPP_WEBHOOK_URL) {
       const waRes = await fetch(process.env.WHATSAPP_WEBHOOK_URL, {
         method: 'POST',
@@ -153,7 +189,7 @@ export async function GET(request: Request) {
       if (waRes.ok) channels.push('WHATSAPP_WEBHOOK');
     }
 
-    // 5. Grava o log de auditoria do envio no banco Neon
+    // 5. Grava o log de auditoria no banco Neon
     const [savedLog] = await sql`
       INSERT INTO daily_reports (
         status, db_latency_ms, daily_orders_count, daily_revenue, daily_profit,
