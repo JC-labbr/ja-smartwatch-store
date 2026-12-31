@@ -145,11 +145,30 @@ interface WarrantyReturn {
   created_at: string;
 }
 
+interface DailyReport {
+  id: number;
+  report_date: string;
+  status: string;
+  db_latency_ms: number;
+  daily_orders_count: number;
+  daily_revenue: string | number;
+  daily_profit: string | number;
+  pending_orders_count: number;
+  low_stock_count: number;
+  overdue_expenses_count: number;
+  open_warranties_count: number;
+  report_text: string;
+  delivery_channel: string;
+  created_at: string;
+}
+
 export default function AdminPage() {
   const [isAuthenticated, setIsAuthenticated] = useState<boolean | null>(null);
   const [username, setUsername] = useState('');
   const [password, setPassword] = useState('');
   const [loginError, setLoginError] = useState('');
+  const [dailyReports, setDailyReports] = useState<DailyReport[]>([]);
+  const [generatingReport, setGeneratingReport] = useState(false);
 
   const [activeTab, setActiveTab] = useState<
     'dashboard' | 'orders' | 'products' | 'suppliers' | 'expenses' | 'warranties'
@@ -256,6 +275,23 @@ export default function AdminPage() {
       if (warRes.ok) setWarranties(await warRes.json());
     } finally {
       setLoadingData(false);
+    }
+  };
+
+  const handleRunDailyReport = async (sendToWhatsApp = false) => {
+    setGeneratingReport(true);
+    try {
+      const res = await fetch('/api/cron/daily-report?manual=1');
+      const data = await res.json();
+      if (res.ok && data.report) {
+        setDailyReports(data.recentLogs || [data.report]);
+        if (sendToWhatsApp) {
+          const text = encodeURIComponent(data.report.report_text);
+          window.open(`https://wa.me/?text=${text}`, '_blank');
+        }
+      }
+    } finally {
+      setGeneratingReport(false);
     }
   };
 
@@ -1515,6 +1551,87 @@ export default function AdminPage() {
                   </div>
                 )}
               </div>
+            </div>
+
+            {/* Monitoramento Automático & Relatório Diário */}
+            <div className="rounded-2xl border border-[#D4AF37]/35 bg-[#121215] p-5 space-y-4">
+              <div className="flex flex-wrap items-center justify-between gap-3 border-b border-zinc-800 pb-3">
+                <div>
+                  <h2 className="text-sm font-bold text-[#D4AF37]">
+                    Monitoramento Automático & Relatório Diário (21h00)
+                  </h2>
+                  <p className="text-[11px] text-zinc-400">
+                    Execução diária automática na Vercel monitorando saúde do banco, vendas, estoque, contas e garantias.
+                  </p>
+                </div>
+
+                <div className="flex flex-wrap gap-2">
+                  <button
+                    type="button"
+                    disabled={generatingReport}
+                    onClick={() => handleRunDailyReport(false)}
+                    className="rounded-xl border border-zinc-700 bg-[#09090B] px-3.5 py-2 text-xs font-bold text-white hover:border-[#D4AF37] disabled:opacity-50"
+                  >
+                    {generatingReport ? 'Monitorando...' : 'Gerar Checkup Agora'}
+                  </button>
+                  <button
+                    type="button"
+                    disabled={generatingReport}
+                    onClick={() => handleRunDailyReport(true)}
+                    className="rounded-xl bg-emerald-600 px-3.5 py-2 text-xs font-bold text-white hover:bg-emerald-500 disabled:opacity-50"
+                  >
+                    Gerar & Enviar no WhatsApp
+                  </button>
+                </div>
+              </div>
+
+              {dailyReports.length === 0 ? (
+                <p className="text-xs text-zinc-400">
+                  Clique em <strong>Gerar Checkup Agora</strong> para executar o primeiro diagnóstico completo ou aguarde o disparo automático das 21h.
+                </p>
+              ) : (
+                <div className="grid grid-cols-1 gap-4 lg:grid-cols-12">
+                  <div className="lg:col-span-7 rounded-xl border border-zinc-800 bg-[#09090B] p-4">
+                    <div className="mb-2 flex items-center justify-between text-[11px]">
+                      <span className="font-bold text-emerald-400">
+                        ● Último Boletim ({dailyReports[0].status} • {dailyReports[0].db_latency_ms}ms)
+                      </span>
+                      <span className="text-zinc-500">
+                        Canal: {dailyReports[0].delivery_channel}
+                      </span>
+                    </div>
+                    <pre className="whitespace-pre-wrap font-sans text-xs leading-relaxed text-zinc-200">
+                      {dailyReports[0].report_text}
+                    </pre>
+                  </div>
+
+                  <div className="lg:col-span-5 space-y-2">
+                    <span className="block text-xs font-bold text-zinc-300">
+                      Histórico de Envios ({dailyReports.length})
+                    </span>
+                    <div className="space-y-2 max-h-64 overflow-y-auto pr-1">
+                      {dailyReports.map((rep) => (
+                        <div
+                          key={rep.id}
+                          className="flex items-center justify-between rounded-lg border border-zinc-800 bg-[#09090B] px-3 py-2 text-[11px]"
+                        >
+                          <div>
+                            <strong className="text-white">
+                              {new Date(rep.created_at).toLocaleString('pt-BR')}
+                            </strong>
+                            <p className="text-zinc-400">
+                              Vendas: {rep.daily_orders_count} ({formatBRL(rep.daily_revenue)}) • Alertas Estoque: {rep.low_stock_count}
+                            </p>
+                          </div>
+                          <span className="rounded bg-emerald-950 px-2 py-0.5 font-bold text-emerald-300">
+                            {rep.db_latency_ms}ms
+                          </span>
+                        </div>
+                      ))}
+                    </div>
+                  </div>
+                </div>
+              )}
             </div>
           </div>
         )}
