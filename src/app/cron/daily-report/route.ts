@@ -1,8 +1,6 @@
 import { sql } from '@/lib/db';
 import { NextResponse } from 'next/server';
 
-
-
 export async function GET(request: Request) {
   const startTime = Date.now();
 
@@ -182,7 +180,15 @@ export async function GET(request: Request) {
       report: savedLog,
       recentLogs: await sql`SELECT * FROM daily_reports ORDER BY created_at DESC LIMIT 10`,
     });
-  } catch (error) {
+  } catch (error: unknown) {
+    if (
+      typeof error === 'object' &&
+      error !== null &&
+      'digest' in error &&
+      error.digest === 'NEXT_PRERENDER_INTERRUPTED'
+    ) {
+      throw error;
+    }
     console.error('Erro no monitoramento diário:', error);
     return NextResponse.json(
       { error: 'Falha ao gerar relatório de monitoramento.' },
